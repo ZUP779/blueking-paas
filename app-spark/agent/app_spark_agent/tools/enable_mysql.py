@@ -30,13 +30,13 @@ from app_spark_agent.app_supervisor.preview_addons import PreviewAddonEnv
 from app_spark_agent.control_plane import ControlPlaneClient, ControlPlaneError
 
 SUCCESS_DETAIL = (
-    "MySQL is ready for this project. Connection details are injected on the next launch_app "
-    "(and into the shell). Define models, run makemigrations --noinput, then call launch_app again."
+    "MySQL is enabled. Connection credentials are available in the shell environment "
+    "and will take effect on the next launch_app."
 )
 
 ALREADY_ENABLED_DETAIL = (
-    "MySQL was already enabled for this project. Connection details were refreshed; "
-    "call launch_app to apply them to the running app."
+    "MySQL was already enabled. Refreshed credentials are available in the shell environment "
+    "and will take effect on the next launch_app."
 )
 
 FASTAPI_DETAIL = "MySQL is only supported for Django projects. This workspace uses FastAPI."
@@ -65,11 +65,11 @@ def build_enable_mysql_tool(
     """
 
     async def enable_mysql() -> EnableMysqlResult:
-        """Provision preview MySQL when the app needs data that survives requests and restarts.
+        """Enable or refresh preview MySQL for this Django project.
 
-        Call this before defining Django models that must persist. It is a no-op if MySQL is
-        already enabled. Takes no arguments and never returns passwords or connection strings —
-        credentials are injected automatically on the next launch_app.
+        Use for explicit database setup or when a requested feature needs persistence.
+        For setup alone, leave application code unchanged and verify preview with launch_app.
+        Takes no arguments and never returns passwords or connection strings.
         """
         return await _enable_mysql(
             workspace,
@@ -110,7 +110,7 @@ async def _enable_mysql(
             status="failed", detail=f"MySQL was provisioned but the project marker could not be written: {exc}"
         )
 
-    # Only expose MySQL to Shell once the marker is saved, so makemigrations sees the same DB as launch.
+    # Only expose MySQL to Shell once the marker is saved, so it sees the same DB as launch.
     preview_addon_env.replace(env)
 
     # Refresh app_desc.yaml so preRelease migrate is present before the next launch / publish.

@@ -21,7 +21,9 @@ from pathlib import Path
 
 import httpx2
 
+from app_spark_agent import settings
 from app_spark_agent.app_arch.addons import workspace_has_mysql
+from app_spark_agent.app_arch.architecture import SYNC_FILENAMES
 from app_spark_agent.app_supervisor.preview_addons import PreviewAddonEnv
 from app_spark_agent.control_plane import ControlPlaneClient
 from app_spark_agent.tools.enable_mysql import build_enable_mysql_tool
@@ -32,8 +34,20 @@ def _django_workspace(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def test_mysql_instructions_describe_setup_without_prescribing_model_changes_or_tests() -> None:
+    database = settings.build_instructions().split("### Database", 1)[1].split("###", 1)[0]
+    assert "`enable_mysql`" in database
+    assert "`launch_app`" in database
+    assert "cannot create additional databases" in " ".join(database.split())
+    assert "SQLite" in database
+    assert "makemigrations" not in database
+    assert "manage.py test" not in database
+    assert "TestCase" not in database
+
+
 async def test_enable_mysql_marks_project_injects_env_and_hides_password(tmp_path: Path) -> None:
     workspace = _django_workspace(tmp_path)
+    (workspace / "models.py").write_text("# Existing application code\n")
     captured: list[httpx2.Request] = []
 
     def respond(request: httpx2.Request) -> httpx2.Response:
@@ -62,13 +76,21 @@ async def test_enable_mysql_marks_project_injects_env_and_hides_password(tmp_pat
 
     try:
         result = await tool()
+        refreshed = await tool()
     finally:
         await client.aclose()
 
-    assert result.status == "ok"
-    assert "s3cret-password" not in result.detail
-    assert "MYSQL_PASSWORD" not in result.detail
+    assert result.detail.startswith("MySQL is enabled.")
+    assert refreshed.detail.startswith("MySQL was already enabled.")
+    for response in (result, refreshed):
+        assert response.status == "ok"
+        assert "s3cret-password" not in response.detail
+        assert "MYSQL_PASSWORD" not in response.detail
+        assert "shell environment" in response.detail
+        assert response.detail.endswith("on the next launch_app.")
     assert workspace_has_mysql(workspace)
+    assert (workspace / "models.py").read_text() == "# Existing application code\n"
+    assert {path.name for path in workspace.iterdir()} == {"pyproject.toml", "models.py", *SYNC_FILENAMES}
     assert addon_env.as_dict()["MYSQL_PASSWORD"] == "s3cret-password"
     assert captured[0].url.path == "/c/addons/mysql/"
     assert "preRelease" in (workspace / "app_desc.yaml").read_text()

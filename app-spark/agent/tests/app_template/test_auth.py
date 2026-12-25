@@ -118,3 +118,29 @@ def test_paas_mode_auth(synced_template_project: tuple[Path, Path]) -> None:
 def test_mysql_mode_auth(synced_template_project: tuple[Path, Path], deployment_env: dict[str, str]) -> None:
     workspace, python = synced_template_project
     _run_template_suite(workspace, python, "MySQLModeTests", {**_MYSQL_ENV, **deployment_env})
+
+
+@pytest.mark.parametrize("prefix", ["MYSQL", "GCS_MYSQL"])
+def test_mysql_rejects_sqlite_test_settings(
+    synced_template_project: tuple[Path, Path], tmp_path: Path, prefix: str
+) -> None:
+    """切换测试设置并关闭认证标记也不能让已注入 MySQL 的项目改用内存 SQLite。"""
+    workspace, python = synced_template_project
+    (tmp_path / "test_settings.py").write_text(
+        "from config.settings import *\n"
+        "DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}}\n"
+        "MYSQL_ENABLED = False\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith(_STRIPPED_ENV_PREFIXES)}
+    env["PYTHONPATH"] = str(tmp_path)
+    env.update({key.replace("MYSQL_", f"{prefix}_"): value for key, value in _MYSQL_ENV.items()})
+    result = subprocess.run(
+        [str(python), "manage.py", "test", "--settings=test_settings"],
+        cwd=workspace,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "ImproperlyConfigured: MySQL is enabled. SQLite is not supported" in result.stderr

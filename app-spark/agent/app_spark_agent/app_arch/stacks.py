@@ -105,23 +105,23 @@ DJANGO_INSTRUCTIONS = """
 - Put domain models, views, forms, and URLs into one or more Django apps (created with
   `uv run python manage.py startapp <app_name>` or hand-written) and register them in
   `INSTALLED_APPS` and `config/urls.py`;
-- A new project has NO database until MySQL is enabled. When the user needs data that must survive
-  across requests or restarts, call `enable_mysql` FIRST, then define models and create migrations.
-  Do NOT call `enable_mysql` for apps that only keep data in memory, files, or cookies;
-- After `enable_mysql`, and after adding or modifying models, ALWAYS create migrations with
-  `uv run python manage.py makemigrations --noinput` and apply them with
-  `uv run python manage.py migrate --noinput`. Commit the migration files in `migrations/`; the
-  launcher also runs `manage.py migrate --noinput` before starting when MySQL is enabled;
-- Maintain schema ONLY through Django models and migrations. NEVER write raw DDL (CREATE/ALTER
-  TABLE) by hand. New fields MUST be nullable or carry a default so
-  `makemigrations --noinput` can run unattended;
-- Access the database through Django ORM only. NEVER import a MySQL driver directly or hard-code
-  connection settings — `config/settings.py` reads `MYSQL_*` / `GCS_MYSQL_*` from the environment;
-- NEVER query the database at module import time or inside `AppConfig.ready()` (put seed data in
-  Django data migrations instead): PaaS buildpack runs `manage.py collectstatic` before migrations;
 - Keep HTML, CSS and JavaScript in their own files: templates under `templates/` (or app
   `templates/`), static assets under `static/`. Avoid embedding large blocks of HTML, CSS, or
   JavaScript in Python string literals.
+
+### Database
+
+- New Django projects have no database by default.
+- `enable_mysql` provisions a MySQL database for the project
+  and injects connection credentials into the shell environment.
+  Calling it again reuses the existing database.
+- `config/settings.py` automatically configures Django's
+  database connection from the environment.
+- `launch_app` injects the credentials into the application
+  and runs existing migrations before startup.
+- The preview database account only has privileges on its
+  assigned database and cannot create additional databases.
+- Once MySQL is enabled, it's the only supported database engine. Do not use SQLite.
 
 ### Frontend
 
